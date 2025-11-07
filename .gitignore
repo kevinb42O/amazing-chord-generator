@@ -1,0 +1,77 @@
+# .gitignore for Amazing Chord Generator VST
+
+# Build directories
+build/
+Build/
+builds/
+Builds/
+
+# IDE files
+.vs/
+.vscode/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.xcuserstate
+*.xcworkspace
+xcuserdata/
+
+# Compiled Object files
+*.o
+*.obj
+*.lo
+*.slo
+
+# Precompiled Headers
+*.gch
+*.pch
+
+# Compiled Dynamic libraries
+*.so
+*.dylib
+*.dll
+
+# Compiled Static libraries
+*.lai
+*.la
+*.a
+*.lib
+
+# Executables
+*.exe
+*.out
+*.app
+
+# CMake
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+install_manifest.txt
+CTestTestfile.cmake
+_deps/
+
+# JUCE
+JuceLibraryCode/
+
+# macOS
+.DS_Store
+*.dSYM/
+
+# Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+
+# Temporary files
+*.tmp
+*.log
+*.swp
+*.bak
+*~
+
+# Keep JUCE folder structure but ignore the framework itself
+# We'll clone it during build
+JUCE/
+!JUCE/.gitkeep

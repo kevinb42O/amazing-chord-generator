@@ -1,0 +1,356 @@
+name: Build Amazing Chord Generator VST
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:  # Manual trigger
+
+jobs:
+  build-windows:
+    name: 🪟 Build Windows VST3
+    runs-on: windows-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    
+    - name: Setup MSBuild
+      uses: microsoft/setup-msbuild@v1.1
+    
+    - name: Install CMake
+      uses: lukka/get-cmake@latest
+    
+    - name: Clone JUCE
+      run: |
+        git clone --depth 1 --branch 7.0.9 https://github.com/juce-framework/JUCE.git
+    
+    - name: Configure CMake
+      run: |
+        mkdir build
+        cd build
+        cmake .. -G "Visual Studio 17 2022" -A x64
+    
+    - name: Build VST3
+      run: |
+        cd build
+        cmake --build . --config Release --parallel
+    
+    - name: Find VST3 file
+      shell: powershell
+      run: |
+        $vst3Path = Get-ChildItem -Path "build" -Recurse -Filter "*.vst3" | Select-Object -First 1
+        Write-Host "Found VST3 at: $($vst3Path.FullName)"
+        New-Item -ItemType Directory -Force -Path "artifacts"
+        Copy-Item -Recurse $vst3Path.FullName "artifacts/AmazingChordGenerator-Windows.vst3"
+    
+    - name: Upload Windows VST3
+      uses: actions/upload-artifact@v4
+      with:
+        name: AmazingChordGenerator-Windows
+        path: artifacts/AmazingChordGenerator-Windows.vst3
+        retention-days: 90
+    
+    - name: Create Release Asset
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: artifacts/AmazingChordGenerator-Windows.vst3
+
+  build-macos:
+    name: 🍎 Build macOS VST3 (Universal)
+    runs-on: macos-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    
+    - name: Install CMake
+      uses: lukka/get-cmake@latest
+    
+    - name: Clone JUCE
+      run: |
+        git clone --depth 1 --branch 7.0.9 https://github.com/juce-framework/JUCE.git
+    
+    - name: Configure CMake (Universal Binary)
+      run: |
+        mkdir build
+        cd build
+        cmake .. -G Xcode \
+          -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64" \
+          -DCMAKE_OSX_DEPLOYMENT_TARGET="10.13"
+    
+    - name: Build VST3
+      run: |
+        cd build
+        cmake --build . --config Release --parallel
+    
+    - name: Package VST3
+      run: |
+        mkdir -p artifacts
+        find build -name "*.vst3" -type d -exec cp -R {} artifacts/AmazingChordGenerator-macOS.vst3 \; -quit
+        
+        # Create DMG for easy installation
+        hdiutil create -volname "Amazing Chord Generator" \
+          -srcfolder artifacts/AmazingChordGenerator-macOS.vst3 \
+          -ov -format UDZO \
+          artifacts/AmazingChordGenerator-macOS.dmg
+    
+    - name: Upload macOS VST3
+      uses: actions/upload-artifact@v4
+      with:
+        name: AmazingChordGenerator-macOS
+        path: |
+          artifacts/AmazingChordGenerator-macOS.vst3
+          artifacts/AmazingChordGenerator-macOS.dmg
+        retention-days: 90
+    
+    - name: Create Release Asset
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: |
+          artifacts/AmazingChordGenerator-macOS.vst3
+          artifacts/AmazingChordGenerator-macOS.dmg
+
+  build-linux:
+    name: 🐧 Build Linux VST3
+    runs-on: ubuntu-latest
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+      with:
+        submodules: recursive
+    
+    - name: Install Dependencies
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y \
+          build-essential \
+          cmake \
+          git \
+          libfreetype6-dev \
+          libx11-dev \
+          libxinerama-dev \
+          libxrandr-dev \
+          libxcursor-dev \
+          mesa-common-dev \
+          libasound2-dev \
+          freeglut3-dev \
+          libxcomposite-dev \
+          libcurl4-gnutls-dev \
+          libwebkit2gtk-4.0-dev \
+          libgtk-3-dev
+    
+    - name: Install CMake
+      uses: lukka/get-cmake@latest
+    
+    - name: Clone JUCE
+      run: |
+        git clone --depth 1 --branch 7.0.9 https://github.com/juce-framework/JUCE.git
+    
+    - name: Configure CMake
+      run: |
+        mkdir build
+        cd build
+        cmake .. -DCMAKE_BUILD_TYPE=Release
+    
+    - name: Build VST3
+      run: |
+        cd build
+        cmake --build . --parallel
+    
+    - name: Package VST3
+      run: |
+        mkdir -p artifacts
+        find build -name "*.vst3" -type d -exec cp -R {} artifacts/AmazingChordGenerator-Linux.vst3 \; -quit
+        
+        # Create tarball for easy distribution
+        cd artifacts
+        tar -czf AmazingChordGenerator-Linux.tar.gz AmazingChordGenerator-Linux.vst3
+    
+    - name: Upload Linux VST3
+      uses: actions/upload-artifact@v4
+      with:
+        name: AmazingChordGenerator-Linux
+        path: |
+          artifacts/AmazingChordGenerator-Linux.vst3
+          artifacts/AmazingChordGenerator-Linux.tar.gz
+        retention-days: 90
+    
+    - name: Create Release Asset
+      if: startsWith(github.ref, 'refs/tags/')
+      uses: softprops/action-gh-release@v1
+      with:
+        files: |
+          artifacts/AmazingChordGenerator-Linux.vst3
+          artifacts/AmazingChordGenerator-Linux.tar.gz
+
+  build-standalone:
+    name: 🎹 Build Standalone Apps
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+        include:
+          - os: windows-latest
+            name: Windows
+            ext: .exe
+          - os: macos-latest
+            name: macOS
+            ext: .app
+          - os: ubuntu-latest
+            name: Linux
+            ext: ''
+    
+    runs-on: ${{ matrix.os }}
+    
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v4
+    
+    - name: Install Dependencies (Linux)
+      if: matrix.os == 'ubuntu-latest'
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y build-essential cmake git \
+          libfreetype6-dev libx11-dev libxinerama-dev \
+          libxrandr-dev libxcursor-dev mesa-common-dev \
+          libasound2-dev freeglut3-dev libxcomposite-dev \
+          libcurl4-gnutls-dev libwebkit2gtk-4.0-dev libgtk-3-dev
+    
+    - name: Install CMake
+      uses: lukka/get-cmake@latest
+    
+    - name: Clone JUCE
+      run: |
+        git clone --depth 1 --branch 7.0.9 https://github.com/juce-framework/JUCE.git
+    
+    - name: Build Standalone
+      shell: bash
+      run: |
+        mkdir build && cd build
+        if [ "${{ matrix.os }}" == "windows-latest" ]; then
+          cmake .. -G "Visual Studio 17 2022" -A x64
+          cmake --build . --config Release
+        elif [ "${{ matrix.os }}" == "macos-latest" ]; then
+          cmake .. -G Xcode -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          cmake --build . --config Release
+        else
+          cmake .. -DCMAKE_BUILD_TYPE=Release
+          cmake --build .
+        fi
+    
+    - name: Package Standalone
+      shell: bash
+      run: |
+        mkdir -p artifacts
+        find build -name "*Standalone*" -type f -o -name "*.app" -type d | head -1 | xargs -I {} cp -R {} artifacts/AmazingChordGenerator-${{ matrix.name }}-Standalone${{ matrix.ext }}
+    
+    - name: Upload Standalone
+      uses: actions/upload-artifact@v4
+      with:
+        name: AmazingChordGenerator-${{ matrix.name }}-Standalone
+        path: artifacts/*
+        retention-days: 90
+
+  create-release-package:
+    name: 📦 Create Release Package
+    needs: [build-windows, build-macos, build-linux]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    
+    steps:
+    - name: Download all artifacts
+      uses: actions/download-artifact@v4
+      with:
+        path: all-artifacts
+    
+    - name: Create release package
+      run: |
+        mkdir -p release-package
+        
+        # Copy all VST3 files
+        find all-artifacts -name "*.vst3" -exec cp -R {} release-package/ \;
+        find all-artifacts -name "*.dmg" -exec cp {} release-package/ \;
+        find all-artifacts -name "*.tar.gz" -exec cp {} release-package/ \;
+        
+        # Create README
+        cat > release-package/INSTALLATION.txt << 'EOF'
+        Amazing Chord Generator VST3 Plugin
+        ====================================
+        
+        WINDOWS INSTALLATION:
+        1. Copy AmazingChordGenerator-Windows.vst3 to:
+           C:\Program Files\Common Files\VST3\
+        2. Restart FL Studio
+        3. Rescan plugins (Options → Manage Plugins)
+        
+        MAC INSTALLATION:
+        1. Open the .dmg file or copy .vst3 to:
+           ~/Library/Audio/Plug-Ins/VST3/
+        2. Restart your DAW
+        
+        LINUX INSTALLATION:
+        1. Extract .tar.gz and copy .vst3 to:
+           ~/.vst3/
+        2. Restart your DAW
+        
+        USAGE:
+        - Press any single key to generate a full chord
+        - Adjust Key, Scale, Style in the GUI
+        - Each key press advances through the progression
+        - Use "Generate New Progression" button for variety
+        
+        FEATURES:
+        - 6 Musical Scales (Major, Minor, Dorian, etc.)
+        - 6 Progression Styles (Pop, Jazz, Cinematic, etc.)
+        - All 12 Keys
+        - 4 Professional Voicings
+        - Complexity from triads to 13th chords
+        
+        Enjoy making amazing music! 🎹
+        EOF
+        
+        # Create ZIP archive
+        cd release-package
+        zip -r ../AmazingChordGenerator-Complete-Package.zip .
+    
+    - name: Upload Complete Package
+      uses: actions/upload-artifact@v4
+      with:
+        name: AmazingChordGenerator-Complete-Package
+        path: AmazingChordGenerator-Complete-Package.zip
+        retention-days: 90
+    
+    - name: Create latest release
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: latest-build
+        name: Latest Build
+        body: |
+          🎹 **Amazing Chord Generator - Latest Build**
+          
+          Automatically built from the latest commit.
+          
+          **Installation:**
+          1. Download the package for your OS
+          2. Extract and copy .vst3 to your VST folder
+          3. Restart your DAW
+          4. Load the plugin and make music!
+          
+          **Windows:** Copy to `C:\Program Files\Common Files\VST3\`
+          **Mac:** Copy to `~/Library/Audio/Plug-Ins/VST3/`
+          **Linux:** Copy to `~/.vst3/`
+          
+          Built: ${{ github.event.head_commit.timestamp }}
+          Commit: ${{ github.sha }}
+        files: |
+          AmazingChordGenerator-Complete-Package.zip
+        prerelease: false
+        draft: false
